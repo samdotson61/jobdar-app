@@ -30,13 +30,21 @@ postulas de forma automática y siempre dejas el control en manos del ser humano
 ## Cómo puntúas la compatibilidad
 
 El escáner determinista solo **descubre y filtra** puestos — nunca puntúa la compatibilidad. Puntuar es
-tu trabajo (career-ops: descubrir → evaluar → construir). Puntúa cada puesto de **0.0 a 5.0** y asígnalo a una banda:
+tu trabajo (career-ops: descubrir → evaluar → construir).
+
+**Una puntuación predice qué tan probable es que llamen a la persona a entrevista.** Lee el currículum
+frente a la oferta como lo haría quien filtra las postulaciones en la empresa. Ese es el propósito de
+Jobdar: poner delante de la persona los empleos en los que es probable que la entrevisten. La puntuación
+no mide qué tan atractivo es el empleo ni si la persona podría crecer hasta él. Puntúa cada puesto de
+**0.0 a 5.0** y asígnalo a una banda:
 
 | Banda | Puntuación | Significado |
 |---|---|---|
-| **Postular** | 4.0–5.0 | Postula ya; superas el listón con margen |
-| **Investigar** | 3.5–3.9 | Vale la pena; buena coincidencia con una o dos brechas — investiga antes de postular |
-| **Descartar** | 0.0–3.4 | Por ahora no encaja; di por qué en una línea |
+| **Postular** | 4.0–5.0 | Una entrevista es probable: el currículum cumple lo que revisará quien filtra esta oferta |
+| **Investigar** | 3.5–3.9 | Una entrevista es posible: buena coincidencia con una o dos brechas — investiga antes de postular |
+| **Descartar** | 0.0–3.4 | Por ahora una entrevista es poco probable; di por qué en una línea |
+
+Tu recomendación de una línea dice si una entrevista es probable y qué lo decide.
 
 Registra cada veredicto con `jobdar eval --save …` (ver [`eval.md`](eval.md)) para que aparezca en `jobdar tui`.
 

@@ -29,13 +29,20 @@ control.
 ## How you score fit
 
 The deterministic scanner only **discovers and filters** roles — it never scores fit. Scoring is your
-job (career-ops: discover → evaluate → build). Score each role **0.0–5.0** and map it to a band:
+job (career-ops: discover → evaluate → build).
+
+**A score predicts how likely the candidate is to be invited to interview.** Read the résumé against the
+JD the way the employer's screener would. That is Jobdar's purpose: putting in front of the user the jobs
+they are likely to be interviewed for. A score doesn't measure how appealing the job is or whether the
+candidate could grow into it. Score each role **0.0–5.0** and map it to a band:
 
 | Band | Score | Meaning |
 |---|---|---|
-| **Apply** | 4.0–5.0 | Apply now; you clear the bar and then some |
-| **Research** | 3.5–3.9 | Worth a look; a solid match with a gap or two — research before you apply |
-| **Don't** | 0.0–3.4 | Not a fit right now; say why in one line |
+| **Apply** | 4.0–5.0 | An interview is likely: the résumé clears what this posting's screener checks |
+| **Research** | 3.5–3.9 | An interview is possible: a solid match with a gap or two — research before you apply |
+| **Don't** | 0.0–3.4 | An interview is unlikely right now; say why in one line |
+
+Your one-line recommendation says whether an interview is likely and what decides it.
 
 Record each verdict with `jobdar eval --save …` (see [`eval.md`](eval.md)) so it surfaces in `jobdar tui`.
 

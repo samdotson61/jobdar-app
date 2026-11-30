@@ -7,7 +7,7 @@ status: authored
 # Evaluar un puesto
 
 **Objetivo:** leer una oferta de empleo frente al currículum de la persona y devolver un informe
-de compatibilidad claro. Usa el backend de inferencia configurado (`inference:` en `config/profile.yml`):
+claro sobre qué tan probable es que la llamen a entrevista para ese puesto. Usa el backend de inferencia configurado (`inference:` en `config/profile.yml`):
 **winc.cpp en el dispositivo por defecto** (local, privado, sin clave) o tu propia clave de API (`api`).
 `jobdar backend` comprueba que esté activo. Aplica la rúbrica de [`_shared.md`](_shared.md).
 

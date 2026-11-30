@@ -6,7 +6,8 @@ status: authored
 
 # Evaluate a role
 
-**Goal:** read one job description against the user's résumé and return a clear fit report.
+**Goal:** read one job description against the user's résumé and return a clear report on how likely
+the user is to be invited to interview for it.
 Model-backed — uses the configured inference backend (`inference:` in `config/profile.yml`):
 **on-device winc.cpp by default** (local, private, no key), or your own API key (`api`). `jobdar backend`
 checks it's live. Apply the rubric in [`_shared.md`](_shared.md).

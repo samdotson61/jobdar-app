@@ -4,6 +4,60 @@ All notable changes to Jobdar are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Jobdar adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.75.0] — 2026-11-30
+
+**Jobdar's purpose, written down and built into the score: the jobs you are likely to be interviewed
+for.** App `1.36.0`; desktop stays `0.5.2` until it is rebuilt from this version; 233 tests.
+
+### Why
+Jobdar exists to put in front of a person the jobs they are likely to be interviewed for. The docs never
+said so, and the eval prompt asked the model "how well ONE job fits". Fit and interview odds are not the
+same thing: a job can match someone's skills and interests and still be one a screener would pass over.
+
+### What changed
+- **The purpose is stated where people and agents read it:** README (EN + ES), AGENTS.md, CLAUDE.md and
+  the eval mode. Apply = an interview is likely; Research = possible, with a gap worth checking first;
+  Don't = unlikely as things stand. A score doesn't measure how appealing a job is.
+- **The eval prompt asks how likely an interview is** (`EVAL_SYSTEM` v3, `lib/eval_engine.mjs`): "judging
+  how likely a candidate … is to be invited to interview for ONE job: read the résumé against the JD the
+  way the employer’s screener would", and the recommendation now says whether an interview is likely and
+  what decides it. The criteria, the strictness rules, the requirements list and the JSON template are
+  unchanged. Every surface gets it (CLI, Batches, `serve`, the phone app).
+- **The agent rubric's bands are defined by interview likelihood** (`modes/_shared.md`, EN + ES).
+- **The requirements list is capped at 6 items in the JSON grammar.** The small model sometimes repeated
+  the same two misses until the 1,024-token cap, and the cut-off reply didn't parse (2 of 104 real evals
+  on the old prompt; one Datadog posting on every run of the new one). A reply that stays within 6 items
+  is unchanged; the Research cap needs 2.
+
+### Measured (2026-11-30, qwen3.5-4b on winc, one server)
+- Corpus: one résumé (a technical project manager's) against 52 live roles in Cincinnati, Chicago and
+  New York, each hand-labeled likely / possible / unlikely to get an interview **before** any run, plus
+  the 11-item starter calibration set.
+- Interleaved (the prompts alternating role by role, twice per role, in two separate sessions):
+  agreement with the labels 53 / 53 / 52 / 56% → 61 / 61 / 60 / 63%; roles scored above their label
+  about 15 → about 8 per run; roles labeled unlikely but scored Research or Apply 26 → 12 of 64.
+- Sequential (each prompt once through the shipped code path, the 6-item cap on both): 52% → 63%; roles
+  scored above their label 16 → 9, of them Apply 5 → 2; no parse failures either way.
+- **The cost: stricter on borderline roles.** Roles labeled possible kept Research in 6–7 of 34
+  interleaved runs (was 12–13), mostly dropping to Don't; in the sequential runs the two prompts were
+  level (6 of 17 each). The starter set's "junior analyst with a real domain gap" (meets every required
+  item; misses only preferred healthcare-claims experience) drops from Research to Don't on every run,
+  so `jobdar calibrate` under a career-changer profile reads 17/22 where the old prompt read 20/22 (under
+  a neutral profile the two were level: 17 → 18 and 18 → 17 of 22).
+- Bands drift between runs of the *same* prompt when the server's cache state differs (7 of 62 moved
+  between two runs of the new prompt), so every comparison above was made within one server session.
+- Datadog Product Operations Manager (4+ years asked, none of that kind of work on the résumé): 4.1
+  Apply → 3.1 Don't, with the note "An interview is unlikely unless …". Medpace Software and IT Project
+  Manager: 3.5 Research → 5.0 Apply, above their "possible" label; the old prompt said the candidate
+  "fails the hard requirement for a specific degree" although the posting accepts equivalent experience,
+  and the new one reads the waiver and the 4 yrs 3 mo of project work against the 3+ years asked.
+- Rejected: the new opening without the recommendation line. It was noisier (5 band changes between
+  its own two runs, against the old prompt's 3) and lifted a new-grad program (0–2 years, CS degree) from
+  1.0 Don't to 3.8 Research.
+- Rejected: the new prompt plus "a missing preferred or nice-to-have item lowers the odds, but never on its
+  own makes an interview unlikely". It didn't save the junior-analyst item (3.4 Don't) and gave back the
+  real-role gain (52%, no possible-labeled role in Research).
+
 ## [1.74.0] — 2026-11-25
 
 **A degree ask the posting itself waives is no longer a missed requirement.** App `1.35.0`; desktop

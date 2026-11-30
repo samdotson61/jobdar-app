@@ -62,7 +62,7 @@ import { importDocument, evaluate as engineEvaluate, recordVerdict, advanceStatu
 import { coverIsComplete, assembleTailoredCv, TAILOR_JSON_SCHEMA, buildTailorUser, directiveBlock, TAILOR_SYSTEM, fillSignature } from './lib/tailor.mjs'
 import { effectiveDirectives, contentHash, recordVariant } from './lib/customize_store.mjs'
 import { resumeJobs, jobsBlock, fieldMonths, toYears, formatMonths, isYearsOnly, buildFieldUser, yearsAskLine, parseFieldReply, FIELD_SYSTEM, FIELD_JSON_SCHEMA } from './lib/experience.mjs'
-import { parsePreConfirm, isBorderline, evalSystemFor, preConfirmSystemFor, unparsedCause, researchCap, unmetRequirements, isDegreeOnly, degreeWaiverCheck, EVAL_JSON_SCHEMA, EVAL_SYSTEM } from './lib/eval_engine.mjs'
+import { parsePreConfirm, isBorderline, evalSystemFor, preConfirmSystemFor, unparsedCause, researchCap, unmetRequirements, isDegreeOnly, degreeWaiverCheck, EVAL_JSON_SCHEMA, EVAL_SYSTEM, RESEARCH_CAP_MIN_UNMET } from './lib/eval_engine.mjs'
 import { splitList, unknownTokens } from './lib/cli.mjs'
 import { resolvePay, socForTitle, loadWages, loadSocMap } from './lib/pay.mjs'
 import { parseNextCount, reportFooterLines, distributionWarning, markGoneIfDead, NEXT_MAX } from './lib/commands/eval.mjs'
@@ -3854,6 +3854,24 @@ test('1.74.0 a waived degree ask no longer clamps to Don’t; any other miss sti
   // a model that already says the candidate meets everything → nothing to change
   const ok = degreeWaiverCheck({ judgments: JSON.parse(reply174({ candidate_meets_all: true, note: '', unmet: [] })), gates })
   assert.equal(ok.applied, false)
+})
+
+// ── 1.75.0: Jobdar's purpose is the jobs a person is likely to be interviewed for ──
+test('1.75.0 the eval prompt asks how likely an interview is, read as the screener would; the note says so; "fit" framing is gone', () => {
+  assert.match(EVAL_SYSTEM, /^You are Jobdar, judging how likely a candidate .* is to be invited to interview for ONE job: read the résumé against the JD the way the employer’s screener would\./)
+  assert.match(EVAL_SYSTEM, /In "recommendation", say in one or two sentences whether an interview is likely and what decides it\. Reply with ONLY this JSON object/)
+  assert.doesNotMatch(EVAL_SYSTEM, /how well ONE job fits|Judge ONLY fit/)
+  // the rest of the benched prompt is untouched: criteria, strictness, requirements list, template
+  for (const kept of ['"level_fit" = the role’s seniority', 'Be strict at BOTH ends', 'never ones it calls preferred', '"recommendation":""}\nNever invent experience']) assert.ok(EVAL_SYSTEM.includes(kept), kept)
+  assert.ok(evalSystemFor(true).startsWith(EVAL_SYSTEM) && evalSystemFor(true).includes('TRANSFERABLE-SKILLS MODE'))
+})
+
+test('1.75.0 the unmet list is capped at 6 in the grammar (a repeating list can no longer run a reply past the token cap)', () => {
+  const unmet = EVAL_JSON_SCHEMA.schema.properties.required.properties.unmet
+  assert.deepEqual(unmet, { type: 'array', items: { type: 'string' }, maxItems: 6 })
+  assert.ok(unmet.maxItems >= RESEARCH_CAP_MIN_UNMET, 'the cap can never hide the misses the Research cap counts')
+  // a parsed reply that somehow carries more (a backend without the grammar) is still read whole
+  assert.equal(unmetRequirements({ required: { unmet: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] } }).length, 7)
 })
 
 let passed = 0

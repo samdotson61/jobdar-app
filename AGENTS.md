@@ -6,6 +6,14 @@ It **scans** company career pages, **evaluates** roles against the user's résum
 **tailors** an ATS-friendly CV/cover letter, and **tracks** applications — with the user's
 data kept **local**.
 
+**Purpose — the yardstick for every change.** Jobdar exists to put in front of the user the jobs
+they are **likely to be interviewed for**. A score predicts interview likelihood: how the
+employer's screener would read this résumé against this posting. It does not measure how
+appealing the job is or whether the user could grow into it. **Apply** = an interview is likely;
+**Research** = possible, with a gap worth checking first; **Don't** = unlikely as things stand.
+Judge every scoring, gate, cap, ranking and prescreen change by one question: does it make the
+bands track *would this person get the interview?* more closely?
+
 This file orients an AI CLI agent (Claude Code, Gemini CLI, …). Humans: see `README.md`.
 
 ## Two layers
@@ -45,7 +53,7 @@ Deterministic work needs no model; only **evaluation/tailoring** does.
 |---|---|---|
 | shared | `modes/_shared.md` | Shared rubric, scoring bands, and the rules that never bend |
 | scan | `modes/scan.md` | How scanning + portals work (deterministic) |
-| eval | `modes/eval.md` | Evaluate one role against the résumé → fit report |
+| eval | `modes/eval.md` | Evaluate one role against the résumé → how likely an interview is |
 | apply | `modes/apply.md` | Tailored cover letter + application answers |
 | outreach | `modes/outreach.md` | Recruiter & networking messages |
 | pipeline | `modes/pipeline.md` | Scan → evaluate → track, end to end |
