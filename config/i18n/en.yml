@@ -257,6 +257,7 @@ eval:
   auto_error: "failed ({error}): {role}"
   auto_clamped: "clamped"
   auto_capped: "held at Research — {n} unmet requirements"
+  auto_capped_years: "held at Research — under half the years asked"
   auto_done: "Auto-eval done — {evaluated} scored, {failed} skipped."
   batch_skipped: "--batch needs the api backend and more than one role — running live instead."
   preconfirm_skip: "pre-confirm skipped {role} — {reason}"

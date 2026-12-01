@@ -12,7 +12,8 @@ import { EventEmitter } from 'node:events'
 import { getStrings, listKeys, getT } from './lib/i18n.mjs'
 import { globalCommandStatus } from './doctor.mjs'
 import { PROFILE_DEFAULTS, SUPPORTED_LANGUAGES, paths, ROOT as PKG_ROOT, atomicWrite } from './lib/config.mjs'
-import { resolveProvider, providerIds, capNewest, fetchJobDescription } from './providers/_contract.mjs'
+import { resolveProvider, providerIds, capNewest, fetchJobDescription, fetchPageJob, parsePageJob, companyFromUrl } from './providers/_contract.mjs'
+import workableProvider, { parseWorkableUrl, locationOf as workableLocationOf, descriptionOf as workableDescriptionOf } from './providers/workable.mjs'
 import ultipro, { parseUltiProUrl, parseUltiProJobUrl } from './providers/ultipro.mjs'
 import jibe, { jobFromJibe } from './providers/jibe.mjs'
 import dejobs, { jobFromSitemapUrl, parseSitemapEntries } from './providers/dejobs.mjs'
@@ -35,7 +36,7 @@ import { classifyFetchError, staleActionable, verifyBeforePresent } from './lib/
 import { advanceLedger, observationStatus, postedDay, parseTsv, serializeTsv, mergeRuns, LEDGER_COLS, TRUNCATION_CAP, sitemapMatchesRecord } from './lib/board_ledger_pure.mjs'
 import { portalsForScan, employersToPortals } from './lib/portals_pure.mjs'
 import { employersNearMetros, withCatalogMetro } from './lib/portals_pure.mjs'
-import { measuredLocation, nearestMetro, placeMetros, targetMetrosOf } from './lib/regions.mjs'
+import { measuredLocation, nearestMetro, placeMetros, targetMetrosOf, upcaseStateCodes, commuteRadiusKm, commuteSentence } from './lib/regions.mjs'
 import { jobLocations, titleFromSlug, locationFromSlug, jobFromWorkdayUrl, withSitemapJobs } from './providers/workday.mjs'
 import { isHumanCheck } from './lib/http.mjs'
 import { isVagueLocation } from './lib/pipeline_pure.mjs'
@@ -43,7 +44,7 @@ import { recheckTargets } from './lib/commands/recheck.mjs'
 import { extractYearsRequired, extractDegreeGate, extractGates, screenDecision, prescreenRole, freshnessPoints, reasonLine, blendSalary, extractCredential, extractField, cvHasField, cvHasCredential, isHardIdentity, extractSponsorship, UNASSESSABLE_SCORE } from './lib/prescreen.mjs'
 import { extractPay, bandVsTarget, formatPay, paySummary, parseSalaryText, SALARY_TOLERANCE, SALARY_FLOOR } from './lib/salary.mjs'
 import { normalizeResumeDates, monthYear } from './lib/dates.mjs'
-import { decodeEntities, stripTags } from './lib/html.mjs'
+import { decodeEntities, stripTags, extractMicrodata } from './lib/html.mjs'
 import { baseRoleTitle, peopleFinderLinks, businessDaysBetween, canContact, canFollowup, dueFollowups, lintDraft, draftOutreach, buildOutreachUser, OUTREACH_SYSTEM } from './lib/outreach.mjs'
 import { trackerRowsFrom } from './lib/tracker.mjs'
 import { cvToHtml, matchedKeywords } from './lib/cv_render.mjs'
@@ -62,7 +63,7 @@ import { importDocument, evaluate as engineEvaluate, recordVerdict, advanceStatu
 import { coverIsComplete, assembleTailoredCv, TAILOR_JSON_SCHEMA, buildTailorUser, directiveBlock, TAILOR_SYSTEM, fillSignature } from './lib/tailor.mjs'
 import { effectiveDirectives, contentHash, recordVariant } from './lib/customize_store.mjs'
 import { resumeJobs, jobsBlock, fieldMonths, toYears, formatMonths, isYearsOnly, buildFieldUser, yearsAskLine, parseFieldReply, FIELD_SYSTEM, FIELD_JSON_SCHEMA } from './lib/experience.mjs'
-import { parsePreConfirm, isBorderline, evalSystemFor, preConfirmSystemFor, unparsedCause, researchCap, unmetRequirements, isDegreeOnly, degreeWaiverCheck, EVAL_JSON_SCHEMA, EVAL_SYSTEM, RESEARCH_CAP_MIN_UNMET } from './lib/eval_engine.mjs'
+import { parsePreConfirm, isBorderline, evalSystemFor, preConfirmSystemFor, unparsedCause, researchCap, unmetRequirements, isDegreeOnly, degreeWaiverCheck, isSubstitutionLine, hardRequirementMissed, EVAL_JSON_SCHEMA, EVAL_SYSTEM, RESEARCH_CAP_MIN_UNMET } from './lib/eval_engine.mjs'
 import { splitList, unknownTokens } from './lib/cli.mjs'
 import { resolvePay, socForTitle, loadWages, loadSocMap } from './lib/pay.mjs'
 import { parseNextCount, reportFooterLines, distributionWarning, markGoneIfDead, NEXT_MAX } from './lib/commands/eval.mjs'
@@ -1455,7 +1456,9 @@ test('8a/1.41.x: clampVerdict clamps HARD requirements/gates; a years shortfall 
   const degNoDegree = clampVerdict({ score: 4.2, judgments: { required: { candidate_meets_all: true } }, gates: {}, decision: { screened: true, reasons: [{ kind: 'degree', quote: "Bachelor's required" }] }, profile: { tuning_profile: 'no_degree' } })
   assert.equal(degNoDegree.clamped, false)
   assert.doesNotThrow(() => clampVerdict({ score: 4, judgments: {}, gates: {}, decision: { screened: true }, profile: {} })) // reasons missing → no crash
-  assert.equal(clampVerdict({ score: 4.5, judgments: { required: { candidate_meets_all: 'no' } }, gates: {}, decision: { screened: false }, profile: {} }).band, 'dont') // stringy negative, no note → clamps (unknown reason)
+  // 1.76.0: a fail that names no degree, license, certification or clearance is not a hard gate — even unexplained
+  assert.equal(clampVerdict({ score: 4.5, judgments: { required: { candidate_meets_all: 'no' } }, gates: {}, decision: { screened: false }, profile: {} }).band, 'apply')
+  assert.equal(clampVerdict({ score: 4.5, judgments: { required: { candidate_meets_all: 'no', note: 'needs a CPA' } }, gates: {}, decision: { screened: false }, profile: {} }).band, 'dont') // stringy negative + credential → clamps
 })
 
 test('1.41.x: a years shortfall never hard-clamps (transferable or not); hard credentials + hard prescreen gates still do', () => {
@@ -3735,8 +3738,9 @@ test('1.73.0 code sums the chosen jobs and holds experience to what the dates su
   assert.deepEqual(short.unmet, ['3+ years of this kind of work (the résumé shows 1 yr 8 mo)'], 'code adds the years miss the model left out')
   // no job counts → still partial at most (the field question can be wrong; a years gap never cliffs a role)
   const zero = buildVerdict({ text: reply(), jd: 'x', gates, jobs, fieldJobs: [] })
-  assert.deepEqual([zero.fieldYears.years, zero.judgments.experience.rating, zero.score], [0, 'partial', 4.3])
-  assert.match(zero.recommendation, /^none of this kind of work on the résumé vs 3\+ years asked/)
+  // 1.76.0: …but under half the years asked holds an Apply at Research (1.6 of 3 above is over half → Apply)
+  assert.deepEqual([zero.fieldYears.years, zero.judgments.experience.rating, zero.score, zero.band, zero.capReason], [0, 'partial', 3.9, 'research', 'years'])
+  assert.match(zero.recommendation, /^Research, not Apply — under half the years asked \(none of this kind of work on the résumé vs 3\+ years asked\)\. Led a nine-site/)
   assert.equal(buildVerdict({ text: reply([], 'weak'), jd: 'x', gates, jobs, fieldJobs: [1] }).judgments.experience.rating, 'weak', 'a lower model rating is never raised')
   // the model's own line for this ask is kept (not duplicated); a second miss → the Research cap
   const two = buildVerdict({ text: reply(['3+ years managing IT projects', 'payments industry experience']), jd: 'x', gates, jobs, fieldJobs: [1] })
@@ -3843,9 +3847,11 @@ test('1.74.0 a waived degree ask no longer clamps to Don’t; any other miss sti
   // no unmet list, a degree-only note → passes too
   const n = buildVerdict({ text: reply174({ ...failing, unmet: [] }), jd: JD174, gates })
   assert.equal(n.clamped, false)
-  // another real miss alongside the degree → the clamp stands (on the model's note), the degree line still drops
+  // another real miss alongside the degree → the degree line still drops; 1.76.0: a domain miss is one unmet
+  // requirement, not a hard gate (only degree/license/cert/clearance clamp) — so no clamp, one miss stays put
   const o = buildVerdict({ text: reply174({ candidate_meets_all: false, note: 'Lacks eClinical/eCOA experience.', unmet: ["Bachelor's degree in IT or related field", 'prior eClinical/eCOA project experience'] }), jd: JD174, gates })
-  assert.equal(o.clamped, true)
+  assert.equal(o.clamped, false)
+  assert.equal(o.capped, false)
   assert.deepEqual(o.unmet, ['prior eClinical/eCOA project experience'])
   // a hard degree ask (no waiver) → exactly as before
   const hardJd = "Required: Bachelor's degree in Nursing. Equivalent experience is not accepted for licensure reasons and this sentence is long."
@@ -3872,6 +3878,157 @@ test('1.75.0 the unmet list is capped at 6 in the grammar (a repeating list can 
   assert.ok(unmet.maxItems >= RESEARCH_CAP_MIN_UNMET, 'the cap can never hide the misses the Research cap counts')
   // a parsed reply that somehow carries more (a backend without the grammar) is still read whole
   assert.equal(unmetRequirements({ required: { unmet: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] } }).length, 7)
+})
+
+// ── 1.76.0: five defects from a live Covington search + three scoring calls (Sam, 2026-11-30) ──
+const JD176 = "Required Education Bachelor's Degree. Nine (9) years of relevant work experience and/or other specialized training can be used in lieu of education requirements. Required Experience Five (5) years of relevant experience."
+test('1.76.0 a waiver in the NEXT sentence ("…can be used in lieu of education requirements") marks the degree ask waived; a negated one does not', () => {
+  const g = extractDegreeGate(JD176)
+  assert.deepEqual([g.gate, g.waived], ['unclear', true])
+  assert.match(g.quote, /Bachelor.s Degree\. Nine \(9\) years/)
+  assert.equal(extractDegreeGate("Bachelor's Degree in Computer Science. Eight (8) years of relevant work experience may substitute for the degree requirement.").waived, true)
+  assert.equal(extractDegreeGate("Bachelor's degree in Nursing required. Experience cannot be used in lieu of the degree.").waived, undefined)
+  assert.equal(extractDegreeGate("Bachelor's degree in Nursing required. Equivalent experience is not accepted.").waived, undefined)
+  // a following sentence about something else never softens it
+  assert.equal(extractDegreeGate("Bachelor's degree required. Training is provided in lieu of a signing bonus.").gate, 'yes')
+  // the prompt's degree line is unchanged (a louder waiver wording was benched live on both UC roles and moved nothing)
+  assert.match(buildEvalUser({ jd: JD176, cv: 'x', gates: extractGates(JD176) }), /- Degree requirement: unclear\n/)
+})
+
+test('1.76.0 the substitution line is never an unmet requirement — the UC shape no longer counts it against a degree holder', () => {
+  assert.equal(isSubstitutionLine('Nine (9) years of relevant work experience and/or other specialized training can be used in lieu of education requirements'), true)
+  assert.equal(isSubstitutionLine('Five (5) years of relevant experience'), false)
+  const text = JSON.stringify({ required: { candidate_meets_all: false, note: 'Lacks the nine years.', unmet: ['Nine (9) years of relevant work experience and/or other specialized training can be used in lieu of education requirements', 'Five (5) years of relevant experience'] }, skills: { rating: 'good' }, experience: { rating: 'partial' }, level_fit: { rating: 'good' }, logistics: { rating: 'strong' }, education: { rating: 'strong' }, recommendation: 'Possible.' })
+  const v = buildVerdict({ text, jd: JD176, gates: extractGates(JD176) })
+  assert.deepEqual(v.unmet, ['Five (5) years of relevant experience'])
+  assert.equal(v.clamped, false)
+})
+
+test('1.76.0 only a missing degree, license, certification or clearance forces Don’t — a tool or domain miss is one unmet requirement', () => {
+  const J = (unmet, note = '') => ({ required: { candidate_meets_all: false, unmet, note } })
+  assert.equal(hardRequirementMissed({ judgments: J(['Experience with Slate CRM']) }), false)
+  assert.equal(hardRequirementMissed({ judgments: J(['Active Secret clearance']) }), true)
+  assert.equal(hardRequirementMissed({ judgments: J(['PMP certification']) }), true)
+  assert.equal(hardRequirementMissed({ judgments: J(["Bachelor's degree in Accounting"]) }), true)
+  assert.equal(hardRequirementMissed({ judgments: J(["Bachelor's degree in Accounting"]), profile: { tuning_profile: 'no_degree' } }), false)
+  // the note mentions what the candidate HOLDS — read only when there's no list
+  assert.equal(hardRequirementMissed({ judgments: J(['Salesforce administration'], 'Has a bachelor’s degree but lacks Salesforce.') }), false)
+  // NKU's shape: one tool → no clamp, stays Apply; two misses → Research
+  const reply = (unmet) => JSON.stringify({ required: { candidate_meets_all: false, unmet, note: unmet.join('; ') }, skills: { rating: 'strong' }, experience: { rating: 'strong' }, level_fit: { rating: 'strong' }, logistics: { rating: 'strong' }, education: { rating: 'strong' }, recommendation: 'Likely.' })
+  const one = buildVerdict({ text: reply(['Experience with Slate CRM']), jd: 'x', gates: {} })
+  assert.deepEqual([one.clamped, one.band], [false, 'apply'])
+  const two = buildVerdict({ text: reply(['Experience with Slate CRM', 'Bilingual Spanish']), jd: 'x', gates: {} })
+  assert.deepEqual([two.clamped, two.band, two.capReason], [false, 'research', 'unmet'])
+  const lic = buildVerdict({ text: reply(['Kentucky teaching license']), jd: 'x', gates: {} })
+  assert.deepEqual([lic.clamped, lic.band], [true, 'dont'])
+})
+
+test('1.76.0 under half the years asked holds an Apply at Research; half or more stays Apply; a Research or clamped verdict is untouched', () => {
+  const j = { required: { unmet: [] } }
+  const cap = (years, asked, score = 4.3, b = 'apply', clamped = false) => researchCap({ score, band: b, clamped, judgments: j, field: { applied: true, years, asked } })
+  assert.deepEqual([cap(0, 2).band, cap(0, 2).score, cap(0, 2).reason], ['research', 3.9, 'years'])
+  assert.equal(cap(0.9, 2).band, 'research')
+  assert.equal(cap(1, 2).band, 'apply') // exactly half → Apply
+  assert.equal(cap(0, 2, 3.7, 'research').capped, false)
+  assert.equal(cap(0, 2, 3.0, 'dont', true).capped, false)
+  assert.equal(researchCap({ score: 4.3, band: 'apply', clamped: false, judgments: j, field: null }).capped, false) // no measured years → no cap
+})
+
+test('1.76.0 "Highland Heights, Ky" is Kentucky (title-case state codes in the state slot), not Ohio near Cleveland', () => {
+  assert.equal(upcaseStateCodes('Highland Heights, Ky'), 'Highland Heights, KY')
+  assert.equal(upcaseStateCodes('Cincinnati, Oh 45221'), 'Cincinnati, OH 45221')
+  assert.equal(upcaseStateCodes('Hybrid, In office'), 'Hybrid, In office') // not ending the segment → left alone
+  assert.equal(upcaseStateCodes('Remote, Xy'), 'Remote, Xy') // not a state
+  assert.deepEqual(parseLocation('Highland Heights, Ky').usStates, ['KY'])
+  assert.deepEqual(placesIn('Highland Heights, Ky').map((p) => p.st), ['KY'])
+  assert.equal(metroPenalty({ location: 'Highland Heights, Ky', profile: { location: 'Covington, KY' } }).points, 0)
+})
+
+test('1.76.0 commute_km: the person’s own city is measured with their commute limit; unset = the 60 km metro radius', () => {
+  const p = { location: 'Covington, KY' }
+  assert.equal(commuteRadiusKm(p), METRO_RADIUS_KM)
+  assert.equal(commuteRadiusKm({ commute_km: 25 }), 25)
+  assert.equal(commuteRadiusKm({ commute_km: 'x' }), METRO_RADIUS_KM)
+  assert.equal(metroPenalty({ location: 'Mason, OH', profile: p }).points, 0) // 36 km — inside 60
+  const m = metroPenalty({ location: 'Mason, OH', profile: { ...p, commute_km: 25 } })
+  assert.equal(m.points, 0.3)
+  assert.match(m.note, /^0\.3 off for Mason vs Covington — 36 km, past the 25 km commute limit$/)
+  assert.equal(metroPenalty({ location: 'Fort Wright, KY', profile: { ...p, commute_km: 25 } }).points, 0)
+  // a target metro keeps the metro radius (a place the person would work anywhere in)
+  assert.equal(metroPenalty({ location: 'Mason, OH', profile: { ...p, commute_km: 25, target_metros: ['Cincinnati, OH'] } }).points, 0)
+})
+
+test('1.76.0 the eval prompt carries the measured distance — "same metro, no relocation" for Fort Wright; nothing for remote/unplaced', () => {
+  const p = { location: 'Covington, KY' }
+  assert.match(commuteSentence({ location: 'Fort Wright, KY', profile: p }), /^ The job is about 2 miles \(4 km\) from the candidate’s home, in the same metro area — a commute, no relocation needed\.$/)
+  assert.match(commuteSentence({ location: 'Columbus, OH', profile: p }), /about 10\d miles .* outside the candidate’s metro area\./)
+  assert.match(commuteSentence({ location: 'Mason, OH', profile: { ...p, commute_km: 25 } }), /beyond the candidate’s 16-mile commute limit/)
+  assert.equal(commuteSentence({ location: 'Remote', profile: p }), '')
+  assert.equal(commuteSentence({ location: '3 Locations', profile: p }), '')
+  assert.equal(commuteSentence({ location: 'Fort Wright, KY', profile: {} }), '')
+  assert.match(buildEvalUser({ jd: 'x', cv: 'y', profile: p, location: 'Fort Wright, KY' }), /Job location: Fort Wright, KY\. The job is about 2 miles/)
+})
+
+test('1.76.0 Workable: board + job URLs parse, the listing pages through nextPage, the JD joins description/requirements/benefits', async () => {
+  assert.deepEqual(parseWorkableUrl('https://apply.workable.com/dean-dorton/j/6220b160fd/'), { account: 'dean-dorton', shortcode: '6220B160FD' })
+  assert.deepEqual(parseWorkableUrl('https://apply.workable.com/dean-dorton/'), { account: 'dean-dorton', shortcode: null })
+  assert.deepEqual(parseWorkableUrl('https://acme.workable.com/j/ABC123'), { account: 'acme', shortcode: 'ABC123' })
+  assert.equal(parseWorkableUrl('https://apply.workable.com/api/v3/accounts/x/jobs'), null)
+  assert.equal(parseWorkableUrl('https://example.com/j/1'), null)
+  assert.ok(providerIds().includes('workable'))
+  assert.equal(resolveProvider({ careers_url: 'https://apply.workable.com/dean-dorton/' }).provider.id, 'workable')
+  assert.equal(workableLocationOf({ locations: [{ city: 'Fort Wright', region: 'Kentucky' }, { city: 'X', region: 'Y', hidden: true }] }), 'Fort Wright, Kentucky')
+  assert.equal(workableLocationOf({ location: { city: 'Lexington', region: 'Kentucky' }, remote: true }), 'Remote — Lexington, Kentucky')
+  assert.match(workableDescriptionOf({ description: '<p>Do things.</p>', requirements: '<ul><li>Excel</li></ul>', benefits: '<p>401k</p>' }), /^Do things\.\n\nRequirements: Excel\n\nBenefits: 401k$/)
+  // pagination against a mock: two pages, then no token
+  const realFetch = globalThis.fetch
+  const bodies = []
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body))
+    const page = bodies.length
+    const results = page === 1 ? [{ shortcode: 'A1', title: 'One', location: { city: 'Fort Wright', region: 'Kentucky' }, published: '2026-11-20' }] : [{ shortcode: 'B2', title: 'Two', isInternal: false }, { shortcode: 'C3', title: 'Internal', isInternal: true }]
+    return new Response(JSON.stringify({ results, nextPage: page === 1 ? 'tok' : null }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    const jobs = await workableProvider.fetch({ account: 'dean-dorton', company: 'Dean Dorton' })
+    assert.deepEqual(jobs.map((j) => [j.title, j.url]), [['One', 'https://apply.workable.com/dean-dorton/j/A1/'], ['Two', 'https://apply.workable.com/dean-dorton/j/B2/']])
+    assert.deepEqual(bodies, [{ query: '' }, { query: '', token: 'tok' }])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('1.76.0 a link no provider owns is read from the page’s own JSON-LD, then microdata (UC’s SuccessFactors pages); chrome alone → null', async () => {
+  const body = 'Serve as the systems liaison between the university and Digital Technology Solutions. '.repeat(4)
+  const micro = `<html><body><nav>Sign in</nav><span itemprop="title">Business Systems Analyst Sr</span><span itemprop="description"><span><b>Job Overview</b></span> <p>${body}</p></span></body></html>`
+  const d = parsePageJob(micro)
+  assert.equal(d.title, 'Business Systems Analyst Sr')
+  assert.match(d.description, /^Job Overview Serve as the systems liaison/)
+  assert.doesNotMatch(d.description, /Sign in/)
+  const ld = `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Analyst', description: '<p>Do the work.</p>', hiringOrganization: { name: 'Acme' }, jobLocation: { address: { addressLocality: 'Covington', addressRegion: 'KY' } } })}</script>`
+  assert.deepEqual(parsePageJob(ld), { title: 'Analyst', location: 'Covington, KY', description: 'Do the work.', company: 'Acme' })
+  assert.equal(parsePageJob('<html><meta itemprop="description" content="short"></html>'), null)
+  // nested same-name tags close at the right place
+  assert.deepEqual(extractMicrodata('<div itemprop="description"><div>a</div><div>b</div></div><div>after</div>', 'description'), ['<div>a</div><div>b</div>'])
+  // the fetch: HTTPS only, pinned to the page's own host
+  let seen
+  const page = await fetchPageJob('https://jobs.uc.edu/job/x/104673-en_US', async (url, opts) => { seen = opts.hostAllowlist; return micro })
+  assert.equal(page.title, 'Business Systems Analyst Sr')
+  assert.ok(seen[0].test('jobs.uc.edu') && !seen[0].test('evil.example'))
+  assert.equal(await fetchPageJob('http://jobs.uc.edu/job/x', async () => micro), null)
+})
+
+test('1.76.0 a job scored straight from its link gets a company — from the page, else from the link', () => {
+  assert.equal(companyFromUrl('https://nku.wd1.myworkdayjobs.com/en-US/NKU/job/x'), 'nku')
+  assert.equal(companyFromUrl('https://apply.workable.com/dean-dorton/j/ABC/'), 'dean-dorton')
+  assert.equal(companyFromUrl('https://careers-medpace.icims.com/jobs/1/x'), 'medpace')
+  assert.equal(companyFromUrl("https://uscareers-medpace.icims.com/jobs/13124/job"), "medpace")
+  assert.equal(companyFromUrl('https://jobs.uc.edu/job/x'), 'uc')
+  assert.equal(companyFromUrl('https://www.deandorton.com/careers'), 'deandorton')
+  assert.equal(companyFromUrl('not a url'), '')
+  const src = readFileSync(path.join(PKG_ROOT, 'lib/commands/eval.mjs'), 'utf8')
+  assert.equal((src.match(/if \(!row\.role && d && d\.title\) row\.role = d\.title/g) || []).length, 2, 'both eval paths (live + batch) backfill the role')
+  assert.equal((src.match(/row\.company = \(d && d\.company\) \|\| companyFromUrl\(row\.url\)/g) || []).length, 2, 'both eval paths backfill the company')
 })
 
 let passed = 0

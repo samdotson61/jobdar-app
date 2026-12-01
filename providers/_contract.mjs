@@ -29,11 +29,14 @@ import usajobs from './usajobs.mjs'
 import ultipro from './ultipro.mjs'
 import jibe from './jibe.mjs'
 import dejobs from './dejobs.mjs'
+import workable from './workable.mjs'
+import { fetchText } from '../lib/http.mjs'
+import { extractJsonLd, extractMicrodata, stripTags, decodeEntities } from '../lib/html.mjs'
 
 // Register providers here as they land. `jsonld` and `jibe` are opt-in (detect requires an explicit
 // `provider:` — both live on the employer's own domain, so no URL pattern identifies them);
 // `usajobs` is opt-in too — it only detects data/www.usajobs.gov portals and stays dormant without a key.
-const REGISTRY = [workday, greenhouse, icims, lever, ashby, ultipro, dejobs, jsonld, jibe, usajobs]
+const REGISTRY = [workday, greenhouse, icims, lever, ashby, ultipro, dejobs, workable, jsonld, jibe, usajobs]
 
 export function allProviders() {
   return REGISTRY.slice()
@@ -76,8 +79,67 @@ export function capNewest(jobs, max) {
 
 // Fetch one role's full JD for the model's `eval`, via whichever provider owns the URL. Returns a Desc
 // ({ title, location, description }) or null if no provider matches or it can't be fetched.
+// The employer a job link names, for a row scored straight from its link (1.76.0): the board's account or
+// tenant for the ATS hosts we know ("nku.wd1.myworkdayjobs.com" → "nku", "apply.workable.com/dean-dorton/…"
+// → "dean-dorton"), else the site's own name ("jobs.uc.edu" → "uc"). '' for anything unparseable. Pure.
+export function companyFromUrl(raw) {
+  let u
+  try {
+    u = new URL(raw)
+  } catch {
+    return ''
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '')
+  const first = u.pathname.split('/').filter(Boolean)[0] || ''
+  if (/(^|\.)(apply\.workable\.com|boards\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.lever\.co|jobs\.ashbyhq\.com)$/.test(host) && first) return decodeURIComponent(first)
+  const labels = host.split('.')
+  if (/myworkdayjobs\.com$|icims\.com$|workable\.com$|greenhouse\.io$|ultipro\.com$/.test(host)) return labels[0].replace(/^[a-z]{0,3}(?:careers|jobs)-/, '') // "uscareers-medpace" → "medpace"
+  const generic = new Set(['jobs', 'careers', 'career', 'apply', 'hr', 'employment', 'recruiting', 'work'])
+  const named = labels.slice(0, -1).filter((l) => !generic.has(l))
+  return named.length ? named[named.length - 1] : labels[0] || ''
+}
+
+// 1.76.0: a URL no provider owns (a SuccessFactors site like jobs.uc.edu, an employer's own page) is read
+// from the posting's own structured data — JSON-LD JobPosting, then schema.org microdata — instead of
+// returning nothing. Same SSRF posture as the jsonld provider: HTTPS, the page's own host only, no redirects.
 export async function fetchJobDescription(url, ctx = {}) {
   const hit = resolveProvider({ careers_url: url })
-  if (!hit || typeof hit.provider.fetchJob !== 'function') return null
+  if (!hit || typeof hit.provider.fetchJob !== 'function') return fetchPageJob(url)
   return hit.provider.fetchJob(url, ctx)
+}
+
+export async function fetchPageJob(url, fetcher = fetchText) {
+  let u
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:') return null
+  const host = u.hostname.toLowerCase()
+  const html = await fetcher(url, { hostAllowlist: [new RegExp(`^${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)] })
+  return parsePageJob(html)
+}
+
+// A job page's HTML → Desc ({ title, location, description, company }), or null when the page carries no
+// structured job data (then the caller reports "no JD" honestly rather than scoring page chrome). Pure.
+export function parsePageJob(html) {
+  const post = extractJsonLd(html).find((n) => n && (n['@type'] === 'JobPosting' || (Array.isArray(n['@type']) && n['@type'].includes('JobPosting'))))
+  if (post && post.description) {
+    const loc = Array.isArray(post.jobLocation) ? post.jobLocation[0] : post.jobLocation
+    const addr = (loc && loc.address) || {}
+    const org = post.hiringOrganization
+    return {
+      title: decodeEntities(post.title || ''),
+      location: [addr.addressLocality, addr.addressRegion].filter(Boolean).join(', '),
+      description: stripTags(decodeEntities(String(post.description).replace(/<\/(p|li|h\d|div)>|<br\s*\/?>/gi, '$& '))),
+      company: decodeEntities((org && (typeof org === 'string' ? org : org.name)) || ''),
+    }
+  }
+  const desc = extractMicrodata(html, 'description').map((h) => stripTags(String(h).replace(/<\/(p|li|h\d|div)>|<br\s*\/?>/gi, '$& '))).filter(Boolean)
+  const text = desc.join('\n\n')
+  if (text.length < 200) return null // a meta blurb, not a job description
+  const title = stripTags(extractMicrodata(html, 'title')[0] || '')
+  const org = stripTags(extractMicrodata(html, 'hiringOrganization')[0] || '')
+  return { title, location: '', description: text, company: org }
 }

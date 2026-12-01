@@ -24,7 +24,7 @@ structure the profile fields. `cv` is the **extracted text**, never a model rewr
 ### `evaluate({ active, jd, cv?, profile?, today?, location?, confirm?, escalate?, transferable? }) → Verdict`
 The §3 pipeline: normalizeDates → extract → gate → judge (decomposed rubric, code-computed 0–5) →
 metro penalty → clamp (+merge pay). `location` is the job's location line: a role placed outside the
-person's own metro (`profile.location`, within 60 km) loses a code-owned few tenths — `score_weights.location`
+person's own metro (`profile.location`, within 60 km — or `profile.commute_km` when set, 1.76.0) loses a code-owned few tenths — `score_weights.location`
 doubled, 0.3 by default, 0 = off — before the band is read; remote, unplaceable and blank locations lose
 nothing, and the note leads with why ("0.3 off for Columbus vs Cincinnati"). `confirm: true` runs the cheap pre-confirm triage first (returns
 `{ ok: true, skipped: true, preConfirm }` if it drops the role). `escalate` is a second active backend
@@ -32,8 +32,12 @@ used to re-score a borderline verdict. `transferable` (defaults to `profile.tran
 turns on transferable-skills mode: both the judge and the pre-confirm credit genuine adjacent/foundational
 skills, and the clamp stops treating an unmet "X+ years in [field]" requirement as a hard gate (hard
 credentials — license/cert/clearance — still gate). It changes *what* counts as a fit, not the bar.
+1.76.0: the model's requirements fail clamps only when what's missing is a degree (unless waived or `no_degree`), license,
+certification or clearance; anything else is an `unmet` item for the Research cap. An Apply is also held at Research when
+the field-years check measures under half the years asked (`capReason: 'years'`, vs `'unmet'`). The user message carries a
+code-measured distance sentence (`commuteSentence`, regions.mjs) when both ends place.
 - `Verdict` = `{ ok: true, score: 0–5, band: 'apply'|'research'|'dont', recommendation, clamped, rawScore, metroPenalty, metroNote,
-  judgments, pay, payBand, usage, model, backend, capped, unmet }` (`capped`: an Apply held at Research for two or more `unmet` requirements, 1.71.0) — or `{ ok: false, raw, cause }` when the reply didn't parse (`cause.kind`: `empty` | `truncated` | `no_grammar` | `not_json`, 1.71.0).
+  judgments, pay, payBand, usage, model, backend, capped, capReason, unmet }` (`capped`: an Apply held at Research for two or more `unmet` requirements, 1.71.0) — or `{ ok: false, raw, cause }` when the reply didn't parse (`cause.kind`: `empty` | `truncated` | `no_grammar` | `not_json`, 1.71.0).
 - On local backends (`active.jsonEval`: winc/ollama/llamafile) the eval uses the **guaranteed-JSON**
   endpoint (`response_format=json_schema` on `/v1/chat/completions`) by default — `ok:false` is rare and
   it degrades to `/v1/messages` parse on error. Opt out with `profile.eval_grammar: false`. The Anthropic

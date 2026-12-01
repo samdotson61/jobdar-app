@@ -4,6 +4,63 @@ All notable changes to Jobdar are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Jobdar adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.76.0] — 2026-11-30
+
+**Five defects from a live job search in Covington, KY, and three scoring calls.** App `1.37.0`; desktop
+stays `0.5.2` until it is rebuilt from this version; 243 tests.
+
+### Fixed
+- **A degree waiver in the next sentence counts.** UC writes "Bachelor's Degree. Nine (9) years of relevant
+  work experience … can be used in lieu of education requirements." Prescreen only looked for a waiver in the
+  degree's own sentence, so the ask read as unwaived and the model listed the 9-year substitution as a
+  requirement the candidate missed. Prescreen now also reads the next sentence when it says experience
+  stands in for the education or degree ask (a negated one — "cannot be used in lieu of the degree" — never
+  softens it), and the substitution line itself is never an unmet requirement. Live, both UC roles still
+  score Don't on the model's own reading (a degree in another field; no K-12 partnership work); a louder
+  waiver line in the prompt was tried on both and moved nothing, so the prompt's degree line is unchanged.
+- **The model is told how far the job is.** It saw only "Candidate: Cincinnati, OH · Job: Fort Wright, KY"
+  and wrote that the candidate would need to relocate to Kentucky, for a job 8 km away. The user message now
+  carries one code-measured sentence ("The job is about 2 miles (4 km) from the candidate's home, in the
+  same metro area — a commute, no relocation needed."); nothing is added for remote or unplaceable roles.
+- **"Highland Heights, Ky" is Kentucky.** A title-case state code named no state, so the place table chose
+  the most populous Highland Heights (Ohio, near Cleveland) and NKU, 10 km from Covington, took the
+  out-of-metro penalty. A title-case pair after a comma that ends the location is read as a state code.
+- **Workable boards scan and score.** New `workable` provider on Workable's public API (listing with
+  `nextPage` paging, the full JD from description + requirements + benefits, the employer's name).
+- **A link no provider owns is read from the page's structured data.** `eval <link>` returned nothing for
+  sites like jobs.uc.edu (SuccessFactors). It now reads the page's JSON-LD `JobPosting`, then schema.org
+  microdata (`itemprop="description"`), over HTTPS from that page's own host only, no redirects; a page
+  with neither is still "no JD".
+- **A job scored straight from its link gets a company and role.** They were saved blank; the role now
+  comes from the job page and the company from the page, else from the link ("uscareers-medpace.icims.com" →
+  medpace, "apply.workable.com/dean-dorton/…" → dean-dorton).
+
+### Changed (Sam's calls)
+- **Under half the years asked → Research.** When the field-years check measures less than half the years
+  of this kind of work the posting asks for, an Apply is held at Research, and the note leads with
+  "Research, not Apply — under half the years asked (…)". Exactly half or more stays Apply. Medpace's BA /
+  Product Owner (2+ years in software development, none on the résumé) moved from 4.3 Apply to 3.9
+  Research.
+- **Only a missing degree, license, certification or clearance forces Don't.** Before, any requirements
+  fail other than a years count clamped to Don't. Now a missing tool, domain or skill is one `unmet` item:
+  one stays Apply, two or more hold at Research. The unmet list is read when there is one (the note often
+  names what the candidate does hold); a waived degree or a `no_degree` profile never clamps.
+- **`commute_km` (new, optional).** The person's own city is measured by their commute limit instead of
+  the 60 km metro circle; a role past it loses the usual few tenths and the note gives the distance ("0.3
+  off for Mason vs Covington — 36 km, past the 20 km commute limit"). `target_metros` keep 60 km. Unset or 0
+  behaves exactly as before.
+
+### Vetted (2026-12-01, 1.75.0 vs 1.76.0 through each version's own `evalRole`, interleaved on one winc server)
+- The 52 hand-labeled live roles from the 1.75.0 bench: agreement with the labels 34 → 36 of 51, roles
+  scored above their label 7 → 5, below 10 → 10. Starter set 9/11 on both. 2 of 67 bands differ between
+  the versions.
+- A real interview as ground truth: the person whose résumé the bench uses was interviewed for level-1
+  Product Owner roles at Western & Southern; its current "Product Owner Level 1, Insurance Operations"
+  posting scores 5.0 Apply on both versions (Product Owner Level 2 and IT Business Analyst II: 5.0 Apply;
+  ServiceNow CMDB Product Owner: Don't, clamped on its IT/CS/IS degree ask).
+- One reply ran to the 1,024-token cap on both versions (a Stripe TPM posting with long quoted
+  requirements); a re-run parsed. Not caused by this release.
+
 ## [1.75.0] — 2026-11-30
 
 **Jobdar's purpose, written down and built into the score: the jobs you are likely to be interviewed

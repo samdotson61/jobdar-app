@@ -14,6 +14,7 @@ local_model: ""         # model id for ollama/llamafile; winc --eval auto-picks,
 eval_grammar: true      # guaranteed-JSON evals on local backends (0 parse-failures); false = prompt-parse on /v1/messages
 name: ""                # your name — stays local
 location: ""            # your metro, e.g. "Indianapolis, IN" — stays local; a role outside it scores a little lower (score_weights.location)
+commute_km: 0           # your commute limit in km from `location` (e.g. 20); farther roles score a little lower — 0 = the 60 km metro circle
 include_degree_required_roles: true
 transferable_skills: false  # true → credit transferable/adjacent skills (new grads, career changers); still selective
 target_salary: 0        # annual USD target (0 = unset) — stays local

@@ -257,6 +257,7 @@ eval:
   auto_error: "falló ({error}): {role}"
   auto_clamped: "ajustado"
   auto_capped: "limitado a Investigar — {n} requisitos sin cumplir"
+  auto_capped_years: "limitado a Investigar — menos de la mitad de los años pedidos"
   auto_done: "Evaluación automática terminada — {evaluated} puntuados, {failed} omitidos."
   batch_skipped: "--batch requiere el backend api y más de un puesto — ejecutando en vivo."
   preconfirm_skip: "el pre-confirm omitió {role} — {reason}"
