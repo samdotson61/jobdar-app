@@ -51,7 +51,7 @@ import { cvToHtml, matchedKeywords } from './lib/cv_render.mjs'
 import http from 'node:http'
 import { resolveBackend, isLoopbackUrl, selectActive, backendHealth, callMessages, callOpenAI, callBackend, WINC_DEFAULT_URL, LOCAL_RUNTIMES } from './lib/inference.mjs'
 import * as inferenceModule from './lib/inference.mjs'
-import { scoreFromJudgments, parseEvalJson, stripPII, clampVerdict, buildEvalUser, evalRole, buildVerdict, prepEval } from './lib/eval_engine.mjs'
+import { scoreFromJudgments, parseEvalJson, stripPII, clampVerdict, namesDegree, buildEvalUser, evalRole, buildVerdict, prepEval } from './lib/eval_engine.mjs'
 import { bandAgreement, buildBatchRequests, parseBatchResults, clampLogEntry } from './lib/eval_ops.mjs'
 import { expandQueryTerms, relevanceScore, parseIntent, termsFromResume } from './lib/search.mjs'
 import { feedbackStats, thumbFromWouldApply, FEEDBACK_COLS } from './lib/feedback.mjs'
@@ -62,7 +62,7 @@ import { extractText, isExtractable, structureCv } from './lib/docparse.mjs'
 import { importDocument, evaluate as engineEvaluate, recordVerdict, advanceStatus, buildCv, ENGINE_VERSION, tailor as engineTailor } from './lib/engine.mjs'
 import { coverIsComplete, assembleTailoredCv, TAILOR_JSON_SCHEMA, buildTailorUser, directiveBlock, TAILOR_SYSTEM, fillSignature } from './lib/tailor.mjs'
 import { effectiveDirectives, contentHash, recordVariant } from './lib/customize_store.mjs'
-import { resumeJobs, jobsBlock, fieldMonths, toYears, formatMonths, isYearsOnly, buildFieldUser, yearsAskLine, parseFieldReply, FIELD_SYSTEM, FIELD_JSON_SCHEMA } from './lib/experience.mjs'
+import { resumeJobs, fitResume, RESUME_CUT_MARK, jobsBlock, fieldMonths, toYears, formatMonths, isYearsOnly, buildFieldUser, yearsAskLine, parseFieldReply, FIELD_SYSTEM, FIELD_JSON_SCHEMA } from './lib/experience.mjs'
 import { parsePreConfirm, isBorderline, evalSystemFor, preConfirmSystemFor, unparsedCause, researchCap, unmetRequirements, isDegreeOnly, degreeWaiverCheck, isSubstitutionLine, hardRequirementMissed, EVAL_JSON_SCHEMA, EVAL_SYSTEM, RESEARCH_CAP_MIN_UNMET } from './lib/eval_engine.mjs'
 import { splitList, unknownTokens } from './lib/cli.mjs'
 import { resolvePay, socForTitle, loadWages, loadSocMap } from './lib/pay.mjs'
@@ -4029,6 +4029,67 @@ test('1.76.0 a job scored straight from its link gets a company — from the pag
   const src = readFileSync(path.join(PKG_ROOT, 'lib/commands/eval.mjs'), 'utf8')
   assert.equal((src.match(/if \(!row\.role && d && d\.title\) row\.role = d\.title/g) || []).length, 2, 'both eval paths (live + batch) backfill the role')
   assert.equal((src.match(/row\.company = \(d && d\.company\) \|\| companyFromUrl\(row\.url\)/g) || []).length, 2, 'both eval paths backfill the company')
+})
+
+// 1.76.1: a résumé over a prompt's cap kept its first N characters, and Education comes last — the model
+// was never shown the degree, said so, and 1.76.0's degree clamp forced Don't on a labeled-Apply role.
+const LONG_CV = [
+  '# Pat Example', '', '## Summary', 'Project lead with infrastructure ownership.', '',
+  '## Experience', ...Array.from({ length: 80 }, (_, i) => `- Delivered rollout ${i + 1} across nine sites with vendors and stakeholders on schedule.`), '',
+  '## Projects', '- Built a local LLM stack.', '',
+  '## Education & Certifications', '- **Bachelor of Science in Biology** — State University · 2016 – 2020', '- Microsoft Azure Fundamentals (AZ-900)', '',
+  '## Skills', 'Jira, Azure, Python',
+].join('\n')
+
+test('1.76.1 fitResume: a résumé over the cap keeps its Education section whole, in place, and stays under the cap', () => {
+  assert.ok(LONG_CV.length > 6000)
+  assert.ok(LONG_CV.indexOf('Bachelor of Science') > 6000, 'the fixture puts the degree past the old cut')
+  const out = fitResume(LONG_CV, 6000)
+  assert.ok(out.length <= 6000)
+  assert.match(out, /Bachelor of Science in Biology/)
+  assert.match(out, /AZ-900/)
+  assert.ok(out.includes(RESUME_CUT_MARK), 'the cut is marked')
+  assert.ok(out.indexOf(RESUME_CUT_MARK) < out.indexOf('## Education'), 'the cut falls in the experience, before Education')
+  assert.ok(out.startsWith('# Pat Example\n\n## Summary'), 'the top of the résumé is untouched')
+  // The triage's 1,500-character excerpt keeps it too.
+  const small = fitResume(LONG_CV, 1500)
+  assert.ok(small.length <= 1500)
+  assert.match(small, /Bachelor of Science/)
+})
+
+test('1.76.1 fitResume: under the cap is byte-identical; no credential heading = the plain cut; ALL-CAPS and Spanish headings count', () => {
+  const short = '# A\n\n## Education\n- BS Biology'
+  assert.equal(fitResume(short, 6000), short)
+  const noEdu = 'x'.repeat(7000)
+  assert.equal(fitResume(noEdu, 6000), noEdu.slice(0, 6000))
+  const caps = ['PROFESSIONAL EXPERIENCE', ...Array.from({ length: 60 }, () => '- ' + 'y'.repeat(120)), 'CERTIFICATIONS', '- CompTIA A+'].join('\n')
+  assert.match(fitResume(caps, 4000), /CompTIA A\+/)
+  const es = ['## Experiencia', ...Array.from({ length: 60 }, () => '- ' + 'z'.repeat(120)), '## Formación', '- Licenciatura en Administración'].join('\n')
+  assert.match(fitResume(es, 4000), /Licenciatura en Administración/)
+})
+
+test('1.76.1 every prompt that carries the résumé fits it with fitResume (eval, triage, tailor, outreach) — no bare slice left', () => {
+  const user = buildEvalUser({ jd: "Bachelor's degree required.", cv: LONG_CV, profile: {}, gates: {} })
+  assert.match(user, /Bachelor of Science in Biology/)
+  for (const [file, n] of [['lib/eval_engine.mjs', 2], ['lib/tailor.mjs', 1], ['lib/outreach_pure.mjs', 1]]) {
+    const src = readFileSync(path.join(PKG_ROOT, file), 'utf8')
+    assert.equal((src.match(/fitResume\(stripPII\(/g) || []).length, n, `${file} fits the résumé`)
+    assert.ok(!/stripPII\(String\(cv[^)]*\), profile\)\.slice\(0,/.test(src) && !/String\(cv[^)]*\)\.slice\(0,/.test(src), `${file} has no bare résumé slice`)
+  }
+})
+
+test('1.76.1 a years ask ending "in technology or related field" is a years count, not a missing degree — it never forces Don’t', () => {
+  const unmet = ['Six or more years of experience in technology or related field.', 'Three years demonstrated proficiency in delivering outcomes/projects.']
+  assert.equal(hardRequirementMissed({ judgments: { required: { candidate_meets_all: false, unmet } }, gates: {}, profile: {} }), false)
+  const c = clampVerdict({ score: 4.3, judgments: { required: { candidate_meets_all: false, unmet, note: 'lacks the 6-year threshold' } }, gates: {}, profile: {} })
+  assert.equal(c.clamped, false)
+  // A degree still clamps, field words still count when the line is about the degree.
+  assert.equal(namesDegree("Bachelor's degree in a related field"), true)
+  assert.equal(namesDegree('Major in Life Sciences or a related field'), true)
+  assert.equal(namesDegree('3+ years in a related field'), false)
+  assert.equal(namesDegree('Bachelor’s degree and 3 years of experience'), true)
+  assert.equal(hardRequirementMissed({ judgments: { required: { candidate_meets_all: false, unmet: ["Bachelor's degree in a related field"] } }, gates: {}, profile: {} }), true)
+  assert.equal(hardRequirementMissed({ judgments: { required: { candidate_meets_all: false, unmet: ["Bachelor's degree in a related field"] } }, gates: {}, profile: { tuning_profile: 'no_degree' } }), false)
 })
 
 let passed = 0

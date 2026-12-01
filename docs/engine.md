@@ -36,6 +36,9 @@ credentials — license/cert/clearance — still gate). It changes *what* counts
 certification or clearance; anything else is an `unmet` item for the Research cap. An Apply is also held at Research when
 the field-years check measures under half the years asked (`capReason: 'years'`, vs `'unmet'`). The user message carries a
 code-measured distance sentence (`commuteSentence`, regions.mjs) when both ends place.
+1.76.1: every prompt that carries the résumé (eval 6,000 characters, triage 1,500, tailor 6,000, outreach 4,000) fits it with
+`fitResume` (experience.mjs): under the cap it is untouched; over it, Education / Certification / License sections stay whole and
+in place and the cut comes from the other sections, marked `[…]` — a plain cut used to drop the degree a résumé lists last.
 - `Verdict` = `{ ok: true, score: 0–5, band: 'apply'|'research'|'dont', recommendation, clamped, rawScore, metroPenalty, metroNote,
   judgments, pay, payBand, usage, model, backend, capped, capReason, unmet }` (`capped`: an Apply held at Research for two or more `unmet` requirements, 1.71.0) — or `{ ok: false, raw, cause }` when the reply didn't parse (`cause.kind`: `empty` | `truncated` | `no_grammar` | `not_json`, 1.71.0).
 - On local backends (`active.jsonEval`: winc/ollama/llamafile) the eval uses the **guaranteed-JSON**

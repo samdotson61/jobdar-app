@@ -4,6 +4,39 @@ All notable changes to Jobdar are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Jobdar adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.76.1] — 2026-12-01
+
+**The résumé's degree reaches the model.** App `1.37.1`; desktop stays `0.5.2` until it is rebuilt; 247 tests.
+
+### Fixed
+- **A long résumé no longer loses its Education section.** Every prompt that carries the résumé cut it at
+  a character cap (eval 6,000, triage 1,500, tailor 6,000, outreach 4,000), and résumés list Education
+  last. On the Mac's labeled bench the 7.2 KB résumé's degree line sat at character 6,136, so the
+  model wrote "résumé contains no degree information", rated education `none` on 27 of 50 roles, and
+  1.76.0's rule (a missing degree forces Don't) clamped Cincinnati Children's IS Project Manager II, a
+  labeled Apply, from 4.3 to 3.1. New `fitResume` (lib/experience.mjs): under the cap the text is
+  untouched (short résumés see byte-identical prompts); over it, Education / Certification / License
+  sections (English and Spanish headings, markdown or ALL CAPS) stay whole and in place, and the cut
+  comes from the other sections, marked `[…]`. Used by all four prompts.
+- **A years ask ending "in a related field" is not a missing degree.** The unmet-line degree reader
+  counted "related field", "field of study" and "major" as degree words, so "Six or more years of
+  experience in technology or related field" forced Don't, against 1.76.0's own rule that a years count
+  never does. Showing the model the degree exposed it: Nationwide's Consultant, Technology Project
+  Manager reached raw 4.3, then was clamped to 3.4. Those words now count only on a line that isn't a
+  years ask (`namesDegree`); "Bachelor's degree in a related field" still clamps, and `no_degree` never
+  does.
+
+### Vetted (2026-12-01, the Mac's 50-row hand-labeled corpus, the maintainer's résumé, 1.76.0 vs 1.76.1 through each version's own `evalRole`, interleaved per row on one winc 1.49.0-jobdar.1 server, engine b12774)
+- Label agreement 36/50 on both, with no labeled-Don't role moved up (36/36 on both). Bands differ on one
+  role: Cincinnati Children's IS PM II, 3.1 Don't (clamped) → 3.8 Research (label Apply). Nationwide's
+  Consultant, Technology PM: 3.7 → 3.9 Research (raw 4.3, held by the 2-unmet cap instead of clamped).
+  Education rated `none` on 27 → 13 roles; mean score 1.30 → 1.26.
+- Still open on this corpus, both versions: 0/5 Apply and 0/9 Research labels matched. 49 of 50 roles band
+  Don't, mostly on `partial` skills ratings under the v3 prompt plus the metro penalty (40 of 50 roles are in
+  Columbus or Dayton, against a Cincinnati profile). One case of the prompt's prose contradicting the band:
+  Path Robotics' Project Coordinator (0 unmet) scores 3.0 Don't while its recommendation says "An
+  interview is likely". Not changed here; the results went to the PC.
+
 ## [1.76.0] — 2026-11-30
 
 **Five defects from a live job search in Covington, KY, and three scoring calls.** App `1.37.0`; desktop
