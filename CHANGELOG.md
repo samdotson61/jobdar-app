@@ -4,6 +4,35 @@ All notable changes to Jobdar are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Jobdar adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [desktop 0.5.3] — 2026-12-01
+
+**Desktop 0.5.3 — engine 1.76.1 reaches the desktop app.** App `1.37.1`, desktop `0.5.3` (engine
+1.76.1, winc runtime 1.49.2-jobdar.1); 247 tests. No engine code change in this version — it rebuilds
+the desktop from the 1.76.1 commit, so desktop users get everything shipped since 0.5.2 (engine
+1.67.4):
+
+- **The evaluator now scores interview likelihood the way a screener reads it** (the v3 prompt,
+  1.75.0), counts **only the years you spent doing that kind of work** against a posting's years ask
+  (1.73.0), and reads **degree waivers from the clause and the next sentence** ("… or equivalent
+  experience"; "… can be used in lieu of education requirements" — a negated one never softens it;
+  1.74.0 + 1.76.0). An Apply that misses two or more stated requirements — or shows under half the
+  field-years asked — is held at Research with the gaps named, and only a missing degree, license,
+  certification or clearance forces Don't on its own (1.76.0). A long résumé keeps its Education,
+  Certification and License sections whole in every prompt, so the degree always reaches the model
+  (1.76.1).
+- **Scanner gains since 1.67.4:** Workday's human check — stop at it, read Workday's own job sitemap,
+  fall back to the National Labor Exchange; Jobdar never gets past a human check (1.72.0); multi-city
+  targets (`target_metros`, 1.71.0); **Workable** boards and a link no provider owns read from the
+  page's JSON-LD / schema.org microdata (HTTPS, that page's own host; 1.76.0).
+- **The model is told the code-measured commute distance** ("about 2 miles (4 km) from the candidate's
+  home … a commute, no relocation needed") and title-case state codes place correctly ("Highland
+  Heights, Ky" is Kentucky; 1.76.0).
+- The bundled **winc runtime moves 1.41.0-jobdar.2 → 1.49.2-jobdar.1** (master merges v1.48–v1.49.2;
+  every merge leaves the jobdar eval path untouched, and the newest — a stale-binary warning — never
+  fires for the bundled binary, which has no source beside it).
+- Windows installers built and smoke-tested on Windows (portable zip self-test + silent install →
+  self-test → uninstall round trip); the Mac zips are built on the Mac from this same commit.
+
 ## [1.76.1] — 2026-12-01
 
 **The résumé's degree reaches the model.** App `1.37.1`; desktop stays `0.5.2` until it is rebuilt; 247 tests.

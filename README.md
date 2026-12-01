@@ -18,7 +18,7 @@ means it's unlikely as things stand. A score doesn't measure how appealing a job
 grow into it. It's about whether you'd get the interview.
 
 > **Status:** Phases 0–7, 5.5, 7.7, 7.8, 8b, 8a, 8c, 8e + 8f **complete**, **Phase 10 L0–L5 shipped** —
-> **Jobdar CLI `1.76.1`** + **app `1.37.1`** + **desktop `0.5.2`** — the desktop app now installs like any
+> **Jobdar CLI `1.76.1`** + **app `1.37.1`** + **desktop `0.5.3`** — the desktop app now installs like any
 > other app: download, open, and **one click sets up the free private AI (no terminal)**. Bilingual core; **nine live-verified
 > scanner providers** (Workday, iCIMS, Greenhouse, Lever, Ashby, UKG, Workable, DirectEmployers microsites + opt-in JSON-LD and Jibe readers) plus an opt-in
 > **USAJobs** federal aggregator (BYO free key); level + region
@@ -47,10 +47,10 @@ No terminal, no account, no API key. About 15 minutes the first time, most of it
 
    | Your computer | File |
    |---|---|
-   | Mac with Apple Silicon (M1 or later) | `Jobdar-beta-0.5.2-mac-arm64.zip` |
-   | Mac with Intel | `Jobdar-beta-0.5.2-mac-x64.zip` |
-   | Windows PC | `Jobdar-beta-0.5.2-win-x64.exe` |
-   | Windows on ARM | `Jobdar-beta-0.5.2-win-arm64.exe` |
+   | Mac with Apple Silicon (M1 or later) | `Jobdar-beta-0.5.3-mac-arm64.zip` |
+   | Mac with Intel | `Jobdar-beta-0.5.3-mac-x64.zip` |
+   | Windows PC | `Jobdar-beta-0.5.3-win-x64.exe` |
+   | Windows on ARM | `Jobdar-beta-0.5.3-win-arm64.exe` |
 
 2. **Install it.**
    - **Mac:** double-click the zip, drag **Jobdar** into **Applications**, and open it. The beta isn't
